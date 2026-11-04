@@ -11,6 +11,11 @@ English: [README_EN.md](README_EN.md)
 > MySQL 是 Oracle Corporation 及其关联公司的注册商标；本项目仅实现 MySQL 网络协议以兼容标准
 > MySQL 客户端，不属于 Oracle，亦未获其认可或授权。
 
+> **版本兼容性**
+> 本项目的 Yearning 接口对接基于 **Yearning v3.1.9** 开发并测试验证。其他 Yearning 版本
+> （更早或更新）的登录、数据源拉取、查询 WebSocket 等接口可能存在差异，**未经测试验证，
+> 不保证可用**；如遇不兼容欢迎反馈。
+
 伪装成 MySQL 5.7 服务端，让 DataGrip / Navicat 等标准 MySQL 客户端直连，
 把只读查询请求转发到 **Yearning 后端** 执行，并把结果按 MySQL 协议返回。
 
@@ -168,6 +173,8 @@ GOOS=darwin  GOARCH=amd64 CGO_ENABLED=0 go build -o sql-relay-darwin-amd64 .
 
 ## 说明与限制
 
+- **Yearning 版本**：开发与测试验证均在 **Yearning v3.1.9** 上完成，其他版本可能存在接口
+  不兼容（登录、数据源、查询 WebSocket 协议）；换版本前建议先小范围验证。
 - 依赖 Yearning 的查询审核状态：当前账号需有已批准的查询工单（`status=2`），
   或 Yearning 已关闭查询审核；代理会自动提交工单（见「功能特性」）。
 - `SET` 目前在代理本地消化并放行（只读连接基本无害），如需更严格可白名单化。
@@ -204,6 +211,13 @@ go test ./...
 ```
 
 覆盖：注释剥离/只读拦截、msgpack 编解码、结果集转换、以及 Yearning 客户端登录/数据源拉取（含锁重入死锁回归测试）。
+
+## 支持本项目
+
+如果 sql-relay 对你有帮助——省掉了在 Yearning 网页里翻查的麻烦——
+欢迎到 [项目主页](https://github.com/toolsHelp/Yearning-sql-proxy) 点一个 **Star**，
+这是对我们最直接的支持。也欢迎提 Issue：反馈不兼容的 Yearning 版本、
+客户端内省报错、以及你希望本地化的 metadata 查询。
 
 ## 许可证
 

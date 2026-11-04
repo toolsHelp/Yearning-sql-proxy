@@ -17,6 +17,12 @@ Yearning login password locally and never writes any database password to disk.
 2. A copy of the `config.yaml` template (copy it and fill in your own values — see the next
    section);
 3. A MySQL client (DataGrip recommended; Navicat / DBeaver also work).
+4. A reachable **Yearning backend, version v3.1.9**.
+
+> **Version note**: the Yearning integration of this tool was developed and tested against
+> **Yearning v3.1.9**. Other versions (older or newer) may differ in login, data source
+> listing and the query APIs, so **compatibility is not guaranteed** — if your backend isn't
+> v3.1.9, try a single small database before relying on it.
 
 | Your system | Which file |
 |---|---|
@@ -116,10 +122,19 @@ Once connected:
    comparison on the client (use `CAST` or convert client-side if you need exact numerics).
 3. Loopback-only listening plus `proxy_password` provide two layers of protection against other
    local processes connecting.
+4. **Yearning version**: only **v3.1.9** has been used for development and test verification.
+   Other versions, older or newer, may differ in login, data source listing and the query
+   WebSocket protocol, and may therefore be incompatible.
 
 ---
 
 ## 6. FAQ
+
+**Q: My Yearning is not v3.1.9 — will it work?**
+A: This project was developed and verified only against **Yearning v3.1.9**. Other versions may
+differ in login, data source listing and the query APIs; typical symptoms are login failures, an
+empty data source list, or queries that keep erroring out. Compatibility is not guaranteed, so
+check your backend version first when you hit such errors.
 
 **Q: "Access denied for user ... to database ..." or "No database selected"?**
 A: Make sure User is a name from the "可用数据源" list printed at startup, and always qualify
@@ -132,3 +147,15 @@ A: The proxy is read-only: `SHOW CREATE` can only return DDL for business tables
 **Q: It says my query ticket is not approved?**
 A: The proxy tries to file a query ticket automatically once; if Yearning has review enabled,
 the ticket needs to be approved in Yearning before the query can run.
+
+---
+
+## 7. If This Project Helps You
+
+Saving you the round-trips through Yearning's web UI — cross-source queries, schema
+completion, reusable history — is the whole point of this tool.
+
+If it is useful to you, a **[Star on the repository](https://github.com/toolsHelp/Yearning-sql-proxy)**
+is the simplest and most direct way to support us. When filing an issue (connection failures,
+incomplete introspection, unclear errors), please include your **Yearning version** (only v3.1.9
+has been verified) and your client version — that is usually enough to pinpoint the cause.

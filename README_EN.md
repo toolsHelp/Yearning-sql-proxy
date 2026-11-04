@@ -13,6 +13,12 @@ Program name: `sql-relay` (repository name: Yearning-sql-proxy — both refer to
 > only implements the MySQL wire protocol to interoperate with standard MySQL clients; it is
 > not affiliated with, authorized, or endorsed by Oracle.
 
+> **Version compatibility**
+> The Yearning integration of this project was developed and tested against
+> **Yearning v3.1.9**. Other Yearning versions (older or newer) may differ in login,
+> data source listing and the query WebSocket protocol, and are **not verified — no
+> compatibility is claimed**; please report any incompatibility you run into.
+
 It impersonates a MySQL 5.7 server so that standard MySQL clients such as DataGrip and
 Navicat can connect directly. Read-only queries are forwarded to the **Yearning backend**
 for execution, and results are returned over the MySQL protocol.
@@ -189,6 +195,9 @@ across databases directly with `SELECT * FROM db.table`.
 
 ## Notes and Limitations
 
+- **Yearning version**: development and test verification were done against
+  **Yearning v3.1.9**. Other versions may be incompatible (login, data source listing,
+  query WebSocket protocol); verify on a small scope before switching versions.
 - Depends on Yearning's query review state: the account needs an approved query ticket
   (`status=2`), or Yearning must have query review disabled; the proxy files a ticket
   automatically (see Features).
@@ -230,6 +239,13 @@ go test ./...
 
 Covers comment stripping / read-only enforcement, msgpack codec, result-set conversion, and the
 Yearning client login / data-source listing (including a lock-reentrancy deadlock regression).
+
+## Support This Project
+
+If sql-relay saves you time, please consider giving the
+[repository a Star](https://github.com/toolsHelp/Yearning-sql-proxy) — it is the simplest and
+most direct way to support us. Issues are welcome too: incompatible Yearning versions,
+client introspection errors, and the metadata queries you would like handled locally.
 
 ## License
 
