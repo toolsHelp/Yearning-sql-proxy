@@ -120,6 +120,44 @@ func SplitStatements(q string) []string {
 	return out
 }
 
+// StripLiterals 把单引号字符串字面量的内容清空（'abc' 变空串），长度会变化。
+//
+// 用途：让「按文本粗解析 SQL」的调用方不会把字面量里的内容误当成 SQL 结构，
+// 例如 where memo = 'from fake_db.x' 里的 from 并不是子句起点。
+// 只处理单引号：反引号是标识符（库名.表名要用），双引号在后端 ANSI_QUOTES 下
+// 也可能是标识符，都不能清空。
+func StripLiterals(s string) string {
+	const (
+		sq = byte(39) // 单引号
+		bs = byte(92) // 反斜杠
+	)
+	var b strings.Builder
+	b.Grow(len(s))
+	inLit := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inLit {
+			switch {
+			case c == bs && i+1 < len(s):
+				i++ // 反斜杠转义整体跳过
+			case c == sq:
+				if i+1 < len(s) && s[i+1] == sq {
+					i++ // 连续两个单引号是字面量内的引号，不算结束
+					continue
+				}
+				inLit = false
+				b.WriteByte(c)
+			}
+			continue
+		}
+		b.WriteByte(c) // 起始引号保留，内容整体丢弃，结束引号在 inLit 分支里写回
+		if c == sq {
+			inLit = true
+		}
+	}
+	return b.String()
+}
+
 // FirstWord 返回语句剥离注释后的小写首词（供 USE 判定等复用）。
 func FirstWord(stmt string) string {
 	s := stripComments(stmt)

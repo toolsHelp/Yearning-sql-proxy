@@ -108,3 +108,20 @@ func TestFirstWord(t *testing.T) {
 	}
 	_ = strings.TrimSpace
 }
+
+// TestStripLiterals 清空单引号字面量的内容；反引号标识符必须原样保留（库名.表名要用）。
+func TestStripLiterals(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"select 'from x.y' as a", "select '' as a"},
+		{"select 'a' from t where c = 'from fake_db.x'", "select '' from t where c = ''"},
+		{"select 'it''s from fake_db.x'", "select ''"},
+		{"select 'a\\' from fake_db.x'", "select ''"},
+		{"select `db`.`t` from t", "select `db`.`t` from t"},
+		{"select 1", "select 1"},
+	}
+	for _, c := range cases {
+		if got := StripLiterals(c.in); got != c.want {
+			t.Errorf("StripLiterals(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

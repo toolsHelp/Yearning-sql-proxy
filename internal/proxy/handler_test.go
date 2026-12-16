@@ -71,6 +71,11 @@ func TestExtractTargetSchema(t *testing.T) {
 			"C.ordinal_position as position from information_schema.tables T, " +
 			"information_schema.columns C where T.table_schema in ( 'gaia_edi' ) " +
 			"and T.table_schema = C.table_schema and T.table_name = C.table_name", "gaia_edi"},
+		// 多表连查：JOIN 条件里的 `别名.列` 与 `库.表` 形态一致，不能被当成库名
+		// （此前会被解析成 "o"，Yearning 侧表现为 Error 1046 No database selected）。
+		{"SELECT * FROM t_order o JOIN t_order_item i ON o.id = i.order_id WHERE o.status = 1", ""},
+		{"select a.x from a left join b on a.id = b.aid", ""},
+		{"select count(*) from t_a A, t_b B where A.k = B.k and B.v > 1", ""},
 	}
 	for _, c := range cases {
 		got := extractTargetSchema(c.q)
@@ -168,5 +173,49 @@ func TestIsCacheableMetaQuery(t *testing.T) {
 		if isCacheableMetaQuery(q) {
 			t.Errorf("不应缓存: %s", q)
 		}
+	}
+}
+
+// TestResolveSchema 校验查询最终使用的库名：SQL 里解析出的可访问库名优先，
+// 表别名之类的误判不覆盖当前库（多表连查报 1046 No database selected 的根因）。
+func TestResolveSchema(t *testing.T) {
+	h, _ := newAuditHandler(t) // 该模拟后端下账号可访问的库只有 db1
+	h.mu.Lock()
+	h.schema = "db1"
+	h.mu.Unlock()
+
+	cases := []struct {
+		q    string
+		want string
+	}{
+		// JOIN 条件里的别名不能顶掉当前库
+		{"SELECT * FROM t_order o JOIN t_order_item i ON o.id = i.order_id", "db1"},
+		{"select a.x from a left join b on a.id = b.aid", "db1"},
+		// 可访问的库名限定 -> 用解析结果
+		{"SELECT * FROM db1.t LIMIT 1", "db1"},
+		{"select table_name from information_schema.tables where table_schema = 'db1'", "db1"},
+		// 不在可访问列表里的名字多半是别名/误判，沿用当前库
+		{"SELECT * FROM nope_db.t", "db1"},
+	}
+	for _, c := range cases {
+		if got := h.resolveSchema(c.q, h.currentSchema()); got != c.want {
+			t.Errorf("resolveSchema(%q) = %q, want %q", c.q, got, c.want)
+		}
+	}
+
+	// 当前没有库时，解析结果即便不在可访问列表里也是唯一线索，必须保留。
+	h.mu.Lock()
+	h.schema = ""
+	h.mu.Unlock()
+	if got := h.resolveSchema("SELECT * FROM other_db.t", h.currentSchema()); got != "other_db" {
+		t.Errorf("无当前库时 resolveSchema = %q, want %q", got, "other_db")
+	}
+}
+
+// TestExtractTargetSchema_Literal 字符串字面量里的 from 不是子句起点，不能被当成库名。
+func TestExtractTargetSchema_Literal(t *testing.T) {
+	q := "select 'from fake_db.x' as s from real_t"
+	if got := extractTargetSchema(q); got != "" {
+		t.Errorf("extractTargetSchema(%q) = %q, want 空", q, got)
 	}
 }
