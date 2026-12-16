@@ -41,7 +41,7 @@ type SQLTestRecord struct {
 type OrderRequest struct {
 	Type     int    `json:"type"` // 0=DDL 1=DML
 	Backup   uint   `json:"backup"`
-	IDC      string `json:"idc"` // 传空，服务端从数据源回填
+	IDC      string `json:"idc"`    // 传空，服务端从数据源回填
 	Source   string `json:"source"` // 传空，同上
 	SourceId string `json:"source_id"`
 	DataBase string `json:"data_base"`

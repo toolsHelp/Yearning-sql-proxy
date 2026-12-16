@@ -32,7 +32,7 @@ func TestParseApplyPrefixNotApply(t *testing.T) {
 	for _, raw := range []string{
 		"SELECT 1",
 		"UPDATE t SET a=1",
-		"/apply UPDATE t SET a=1",   // 缺 #
+		"/apply UPDATE t SET a=1",     // 缺 #
 		"apply#desc UPDATE t SET a=1", // 缺 /
 		"x/apply#desc UPDATE t SET a=1",
 	} {
