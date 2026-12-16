@@ -113,6 +113,35 @@ Yearning 开启查询审核时，WebSocket 查询需要账号存在已批准的�
 - **后端 MySQL 5.6 兼容**：`information_schema.COLUMNS` 查询若包含 `generation_expression`
   列（5.7+ 才有），会自动剥离该列后再下发，避免后端报未知列。
 
+### 6. `/apply#` 提交工单（可选功能）
+
+在 DML/DDL 语句前加 `/apply#` 前缀，可以不打开 Yearning 网页直接完成「检测 → 确认 → 提单」：
+
+```sql
+-- 单段式：目标库 = 当前连接的库（先 USE）
+/apply#更新订单状态 UPDATE orders SET status=1 WHERE id=100;
+
+-- 两段式：显式指定目标库
+/apply#orders#更新订单状态 UPDATE orders SET status=1 WHERE id=100;
+
+-- 描述一行，SQL 可另起一行 / 跨多行，多语句整体一个工单
+/apply#清理过期数据
+DELETE FROM logs WHERE created_at < '2025-01-01';
+ALTER TABLE logs DROP PARTITION p0;
+```
+
+- **第一次执行**：调用与 Yearning 网页「检测」按钮**同款接口**（`PUT /api/v2/fetch/test` →
+  Engine 审核），以结果集回显每条语句的影响行数与审核结论，**不会执行任何语句**；
+- **再次执行逐字相同的 SQL**（含前缀，改一个字符或空格都会重新检测）才真正提交工单
+  （`POST /api/v2/common/post`），走 Yearning 审批流；
+- 前缀必须写在一行内、`#` 与库名/描述段之间不能有空格；DataGrip 自动加的
+  `/* ApplicationName=... */` 语句前缀注释会被自动忽略；
+- 一个工单只能是一种类型（DML 或 DDL），混型会被拒绝；仅支持
+  INSERT/UPDATE/DELETE/REPLACE/CREATE/ALTER/DROP/TRUNCATE/RENAME 等可提单语句；
+- 待提交状态在连接断开或超过 `apply.pending_ttl`（默认 10 分钟）后失效；
+- 审核失败的语句（Yearning 返回 error 或失败文案）不会进入待提交状态；
+- 功能可通过 `apply.enabled: false` 关闭，关闭后保持纯只读拦截行为。
+
 ## 配置
 
 复制 `config.yaml` 并修改：
@@ -132,9 +161,17 @@ timeout:
   query: 120s                    # 单次查询超时（默认 60s）
   connect: 20s                   # HTTP/WebSocket 建连超时（默认 10s）
   metadata_cache: 5m             # 表结构元数据本地缓存 TTL（默认 5m）
+apply:                           # /apply# 提单功能（可选，整体可省略）
+  enabled: true                  # 缺省即 true；false = 前缀不识别，保持只读拦截
+  pending_ttl: 10m               # 「已检测待提交」状态有效期（默认 10m）
+  max_pending: 16                # 单连接待确认状态上限（默认 16，满时最旧淘汰）
+  backup: 0                      # 随工单备份（Yearning backup 字段，默认 0）
+  delay: "none"                  # 定时执行字段（默认 none = 审批通过后立即执行）
+  max_desc_len: 200              # 工单描述最大字符数（默认 200，超出截断）
 ```
 
-`timeout` 三段均可省略，省略时使用上表括号内的默认值；`server_version` 省略时为 `5.7.36`。
+`timeout` 三段均可省略，省略时使用上表括号内的默认值；`server_version` 省略时为 `5.7.36`；
+`apply` 整节可省略（各字段同样有默认值）。
 
 ## 构建与运行
 
@@ -175,8 +212,13 @@ GOOS=darwin  GOARCH=amd64 CGO_ENABLED=0 go build -o sql-relay-darwin-amd64 .
 
 - **Yearning 版本**：开发与测试验证均在 **Yearning v3.1.9** 上完成，其他版本可能存在接口
   不兼容（登录、数据源、查询 WebSocket 协议）；换版本前建议先小范围验证。
+  `/apply#` 的检测/提单接口已在 v3.1.9 真实环境验证（含审核结论以服务端 `status` 文本为准、
+  `level=0` 表示无错误的口径）。
 - 依赖 Yearning 的查询审核状态：当前账号需有已批准的查询工单（`status=2`），
   或 Yearning 已关闭查询审核；代理会自动提交工单（见「功能特性」）。
+- `/apply#` 提单使用 config.yaml 里 `yearning.login_user` 账号的数据源 DML/DDL 权限，
+  与网页端一致；Yearning 对 DML 工单自身有自动执行任务逻辑（若数据源配置了自动任务，
+  审批通过后可能自动执行，与代理无关）。
 - `SET` 目前在代理本地消化并放行（只读连接基本无害），如需更严格可白名单化。
 - 结果集类型当前全部按字符串返回，数值排序/筛选在客户端按字符串比较。
 - 仅监听回环 + `proxy_password` 双重防护，防止本机其他进程蹭连。
@@ -201,7 +243,8 @@ sql-relay/
     ├── classifier/               # 注释剥离状态机 + 只读拦截判定
     ├── resultset/                # queryResults -> mysql.Result 转换
     ├── metacache/                # 进程级元数据缓存（TTL 可配）
-    └── proxy/                    # go-mysql server.Handler：多会话路由、库聚合、只读拦截
+    ├── apply/                    # /apply# 提单：待提交状态存储 + 检测/提交结果渲染
+    └── proxy/                    # go-mysql server.Handler：多会话路由、库聚合、只读拦截、/apply# 分流
 ```
 
 ## 测试
@@ -210,7 +253,7 @@ sql-relay/
 go test ./...
 ```
 
-覆盖：注释剥离/只读拦截、msgpack 编解码、结果集转换、以及 Yearning 客户端登录/数据源拉取（含锁重入死锁回归测试）。
+覆盖：注释剥离/只读拦截、`/apply#` 前缀解析与提单链路（前缀容错/两段式/审核结论判定/pending 生命周期）、msgpack 编解码、结果集转换、以及 Yearning 客户端登录/数据源拉取（含锁重入死锁回归测试）。
 
 ## 支持本项目
 

@@ -14,6 +14,7 @@ import (
 	"github.com/go-mysql-org/go-mysql/mysql"
 	"github.com/go-mysql-org/go-mysql/server"
 
+	"github.com/toolsHelp/Yearning-sql-proxy/internal/apply"
 	"github.com/toolsHelp/Yearning-sql-proxy/internal/audit"
 	"github.com/toolsHelp/Yearning-sql-proxy/internal/classifier"
 	"github.com/toolsHelp/Yearning-sql-proxy/internal/config"
@@ -55,6 +56,9 @@ type Handler struct {
 	meta *metacache.Cache
 	// 请求审计日志，nil 表示未启用。
 	aud *audit.Logger
+
+	// /apply# 工单功能的「已检测待提交」状态（连接级）。
+	pending *apply.PendingStore
 }
 
 // NewHandler 构造一个连接到 yearn 的连接 handler。
@@ -63,7 +67,8 @@ func NewHandler(cfg *config.Config, yc *yearning.Client, metaCache *metacache.Ca
 	if metaCache == nil {
 		metaCache = metacache.New(cfg.Timeout.MetadataCache)
 	}
-	return &Handler{cfg: cfg, yc: yc, sessions: make(map[string]*yearning.QuerySession), meta: metaCache}
+	return &Handler{cfg: cfg, yc: yc, sessions: make(map[string]*yearning.QuerySession), meta: metaCache,
+		pending: apply.NewPendingStore(cfg.Apply.PendingTTL, cfg.Apply.MaxPending)}
 }
 
 // SetUser 由连接建立后写入该连接的 DataGrip user（Yearning 数据源名）。
@@ -213,6 +218,43 @@ func pickSchemaSource(sm map[string]string, name string) (string, bool) {
 	return "", false
 }
 
+// currentSchema 读取本连接当前 USE 的库名（未选库时为空）。
+func (h *Handler) currentSchema() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.schema
+}
+
+// resolveSchema 决定一条查询最终使用的库名。
+// SQL 里解析出的库名（`库.表` 前缀 / WHERE TABLE_SCHEMA='x' / SHOW ... FROM 库）优先，
+// 用于跨数据源路由；但当前已有库、且解析结果并不是一个可访问的库时沿用当前库
+// （解析结果多半是表别名），当前没有库时只能拿它当唯一线索。
+func (h *Handler) resolveSchema(q, current string) string {
+	db := extractTargetSchema(q)
+	if db == "" {
+		return current
+	}
+	if current == "" || h.schemaAccessible(db) {
+		return db
+	}
+	log.Printf("忽略 SQL 中解析出的库名 %q（不是可访问的库，多半是表别名），继续使用当前库 %q", db, current)
+	return current
+}
+
+// schemaAccessible 判断库名是否在账号可访问的库列表里。
+// 列表加载失败时放行：网络异常不该把合法的跨库路由信息丢掉。
+func (h *Handler) schemaAccessible(name string) bool {
+	if _, ok := h.yc.SourceBySchema(name); ok {
+		return true
+	}
+	sm, err := h.yc.SchemaMap()
+	if err != nil || len(sm) == 0 {
+		return true
+	}
+	_, ok := pickSchemaSource(sm, name)
+	return ok
+}
+
 // myError 把普通字符串转成 MySQL 错误（透传给 DataGrip）。
 func myError(code uint16, msg string) error {
 	return mysql.NewError(code, msg)
@@ -316,6 +358,14 @@ func (h *Handler) HandleQuery(query string) (*mysql.Result, error) {
 // ev 会被填充 Kind / Schema / Source 三个字段。
 func (h *Handler) execQuery(query string, ev *audit.Event) (*mysql.Result, audit.Decision, error) {
 	log.Printf("查询[%s]: %s", h.user, query)
+	// /apply# 前缀分流必须在 CheckReadOnly 与 stripComments 之前：
+	// # 会被当注释剥掉，写语句会被只读校验拦截，都无法看到前缀原文。
+	// 用 MatchApplyPrefix（仅形态识别）分流：格式非法也进 apply 流程，
+	// 由 ParseApplyPrefix 给出带用法提示的错误。
+	if h.cfg.Apply.IsEnabled() && classifier.MatchApplyPrefix(query) {
+		ev.Kind = "apply.order"
+		return h.execApply(query)
+	}
 	ev.Kind = string(classifier.Classify(query, ""))
 	if err := classifier.CheckReadOnly(query); err != nil {
 		log.Printf("查询被拦截: %v", err)
@@ -389,15 +439,8 @@ func (h *Handler) execQuery(query string, ev *audit.Event) (*mysql.Result, audit
 	// DataGrip 9.x 驱动会查它，导致列查询失败。此处把该列剥成 NULL 别名。
 	q = stripGenerationExpression(q)
 
-	h.mu.Lock()
-	schema := h.schema
-	h.mu.Unlock()
-
-	// 从 SQL 里提取目标库名（`db.table` 前缀 / WHERE TABLE_SCHEMA='x' / SHOW ... FROM x），
-	// 命中则覆盖当前 schema，用于跨数据源路由。
-	if db := extractTargetSchema(q); db != "" {
-		schema = db
-	}
+	schema := h.resolveSchema(q, h.currentSchema())
+	log.Printf("查询[%s] 转发使用库 %q: %.120s", h.user, schema, q)
 
 	ev.Schema = schema
 
@@ -1026,6 +1069,9 @@ func (h *Handler) HandleFieldList(table string, fieldWildcard string) ([]*mysql.
 
 // HandleStmtPrepare 处理 COM_STMT_PREPARE：只读校验 + 记录语句。
 func (h *Handler) HandleStmtPrepare(query string) (int, int, interface{}, error) {
+	if h.cfg.Apply.IsEnabled() && classifier.MatchApplyPrefix(query) {
+		return 0, 0, nil, myError(1227, "工单提交功能不支持预处理语句，请用文本方式执行 SQL")
+	}
 	if err := classifier.CheckReadOnly(query); err != nil {
 		h.rec(&audit.Event{
 			ConnID:   h.connIDLocked(),
@@ -1142,11 +1188,18 @@ func stringsToRows(names []string) [][]interface{} {
 }
 
 // extractQualifier 从 SQL 里提取 `库名.表名` 中的库名（限定符），
-// 匹配 FROM/JOIN/UPDATE/INTO/ON 后的第一个 `xxx.yyy` 取 xxx，
+// 匹配 FROM/JOIN 后的第一个 `xxx.yyy` 取 xxx，
 // 但跳过 information_schema/mysql/performance_schema/sys 这类系统库限定符。
+//
+// 只看 FROM/JOIN，不能看 ON：JOIN 条件里的 `别名.列`（on o.id = i.order_id）与
+// `库.表` 形态一致，把别名当成库名会让 schema 变成一个不存在的库，Yearning 侧表现为
+// "Error 1046 (3D000): No database selected"。带库限定的表总是出现在 FROM/JOIN 之后。
+//
+// 扫描前先清空字符串字面量，避免 where memo = 'from fake_db.x' 里的 from 被当成子句起点。
 func extractQualifier(q string) string {
+	q = classifier.StripLiterals(q)
 	up := strings.ToUpper(q)
-	for _, kw := range []string{"FROM ", "JOIN ", "UPDATE ", "INTO ", "ON "} {
+	for _, kw := range []string{"FROM ", "JOIN "} {
 		if idx := strings.Index(up, kw); idx >= 0 {
 			rest := strings.TrimSpace(q[idx+len(kw):])
 			qual := readQualifier(rest)
@@ -1194,7 +1247,7 @@ func isIdentChar(c byte) bool {
 // extractTargetSchema 从 SQL 里提取目标库名，用于跨数据源路由。支持：
 //   - `WHERE xxx TABLE_SCHEMA = '库'` / `SCHEMA_NAME = '库'`（优先，信息明确）
 //   - `SHOW TABLES/COLUMNS/... FROM 库`
-//   - `库.表` 前缀（FROM/JOIN/UPDATE/INTO 后）
+//   - `库.表` 前缀（FROM/JOIN 后）
 func extractTargetSchema(q string) string {
 	// 1) information_schema 查询里的库名过滤条件（优先），覆盖 DataGrip 的多种写法：
 	//      WHERE T.table_schema = '库'

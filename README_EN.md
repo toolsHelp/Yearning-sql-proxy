@@ -132,6 +132,42 @@ Clients (especially DataGrip's database tree and table view) query metadata heav
   include the `generation_expression` column (5.7+ only) have that column stripped before
   being sent down, avoiding "unknown column" errors.
 
+### 6. `/apply#` ticket submission (optional)
+
+Prefix a DML/DDL statement with `/apply#` to run the full "check → confirm → submit" flow
+without opening the Yearning web UI:
+
+```sql
+-- single segment: target database = current connected database (USE first)
+/apply#update order status UPDATE orders SET status=1 WHERE id=100;
+
+-- two segments: target database given explicitly
+/apply#orders#update order status UPDATE orders SET status=1 WHERE id=100;
+
+-- description on one line, SQL may start on the next line / span multiple lines;
+-- multiple statements go into one ticket
+/apply#purge expired data
+DELETE FROM logs WHERE created_at < '2025-01-01';
+ALTER TABLE logs DROP PARTITION p0;
+```
+
+- **First execution** calls the **same endpoint as the Yearning web UI "Check" button**
+  (`PUT /api/v2/fetch/test` → Engine audit) and returns a result set with each statement's
+  affected rows and audit verdict. **Nothing is executed.**
+- **Re-executing the exact same SQL** (including the prefix; a single changed character or
+  space triggers a new check) actually submits the ticket (`POST /api/v2/common/post`)
+  into Yearning's approval flow.
+- The prefix must fit on one line; no space is allowed between `#` and the database or
+  description segment. Block comments DataGrip prepends automatically
+  (`/* ApplicationName=... */`) are ignored.
+- One ticket can only be one type (DML or DDL); mixing is rejected. Only submittable
+  statements are accepted: INSERT/UPDATE/DELETE/REPLACE/CREATE/ALTER/DROP/TRUNCATE/RENAME, etc.
+- Pending state is lost when the connection closes or after `apply.pending_ttl`
+  (default 10 minutes).
+- Statements that fail the audit (Yearning returns an error or a failure verdict) never
+  enter the pending state.
+- Disable with `apply.enabled: false` to restore pure read-only rejection behavior.
+
 ## Configuration
 
 Copy `config.yaml` and edit it:
@@ -151,10 +187,18 @@ timeout:
   query: 120s                   # per-query timeout (default 60s)
   connect: 20s                  # HTTP/WebSocket connect timeout (default 10s)
   metadata_cache: 5m            # local schema metadata cache TTL (default 5m)
+apply:                          # /apply# ticket submission (optional; may be omitted entirely)
+  enabled: true                 # defaults to true; false = prefix unrecognized, read-only rejection
+  pending_ttl: 10m              # "checked, awaiting re-execution" state TTL (default 10m)
+  max_pending: 16               # per-connection pending cap (default 16, oldest evicted)
+  backup: 0                     # ticket backup flag (Yearning backup field, default 0)
+  delay: "none"                 # delayed execution field (default none = run after approval)
+  max_desc_len: 200             # max ticket description length (default 200, truncated beyond)
 ```
 
 All three `timeout` entries are optional; the defaults in parentheses apply when omitted.
-`server_version` defaults to `5.7.36`.
+`server_version` defaults to `5.7.36`; the whole `apply` section is optional too
+(each field has a default).
 
 ## Build and Run
 
@@ -198,9 +242,16 @@ across databases directly with `SELECT * FROM db.table`.
 - **Yearning version**: development and test verification were done against
   **Yearning v3.1.9**. Other versions may be incompatible (login, data source listing,
   query WebSocket protocol); verify on a small scope before switching versions.
+  The `/apply#` check/submit endpoints have been verified against a real v3.1.9
+  environment (including the semantics that the audit verdict comes from the server's
+  `status` text and `level=0` means no error).
 - Depends on Yearning's query review state: the account needs an approved query ticket
   (`status=2`), or Yearning must have query review disabled; the proxy files a ticket
   automatically (see Features).
+- `/apply#` ticket submission uses the DML/DDL data source permissions of the
+  `yearning.login_user` account, identical to the web UI. Yearning itself has an
+  auto-task feature for DML tickets (if the data source has auto tasks configured, they
+  may execute automatically after approval — unrelated to the proxy).
 - `SET` is currently absorbed and allowed locally (harmless for a read-only connection); a
   strict allowlist could be added if needed.
 - Result values are all returned as strings, so numeric sorting/filtering happens as string
@@ -228,7 +279,8 @@ sql-relay/
     ├── classifier/               # comment-stripping state machine + read-only decision
     ├── resultset/                # queryResults -> mysql.Result conversion
     ├── metacache/                # process-level metadata cache (configurable TTL)
-    └── proxy/                    # go-mysql server.Handler: routing, aggregation, enforcement
+    ├── apply/                    # /apply# tickets: pending store + result rendering
+    └── proxy/                    # go-mysql server.Handler: routing, aggregation, enforcement, /apply# dispatch
 ```
 
 ## Testing

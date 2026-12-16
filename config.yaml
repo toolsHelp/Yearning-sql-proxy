@@ -31,3 +31,15 @@ audit:
   path: "sql-relay-audit.jsonl"  # 审计日志（JSONL），启动时追加不清空
   max_sql: 512                   # 单条 SQL 记录的最大字符数，超出截断
   keep_literals: false           # true = 保留 SQL 字面量原文（可能含业务数据）
+
+# /apply# 工单提交：在 DML/DDL 前加前缀实现「先检测、再确认提交工单」。
+# 用法: /apply#工单描述 SQL 或 /apply#库名#工单描述 SQL（前缀需写在一行内）。
+# 第一次执行调 Yearning 网页同款检测接口回显影响行数；
+# 再次执行逐字相同的 SQL 才真正提交工单。
+apply:
+  enabled: true                  # false = 前缀不识别，保持只读拦截
+  pending_ttl: 10m               # 「已检测待提交」状态有效期，超时需重新检测
+  max_pending: 16                # 单连接待确认状态上限，满时最旧淘汰
+  backup: 0                      # 随工单备份（Yearning backup 字段）
+  delay: "none"                  # 定时执行字段，none = 审批通过后立即执行
+  max_desc_len: 200              # 工单描述最大字符数，超出截断

@@ -185,6 +185,8 @@ var decisionColumns = []Decision{
 	DecisionCacheHit,
 	DecisionForwarded,
 	DecisionForwardedOrdered,
+	DecisionApplyTest,
+	DecisionApplySubmitted,
 	DecisionLocalUse,
 	DecisionLocalSession,
 	DecisionPrepared,

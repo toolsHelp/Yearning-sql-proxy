@@ -55,6 +55,10 @@ const (
 	DecisionForwarded Decision = "forwarded"
 	// DecisionForwardedOrdered 转发且触发了自动建工单。
 	DecisionForwardedOrdered Decision = "forwarded_ordered"
+	// DecisionApplyTest /apply# 语句完成首次检测（未执行、进入待提交状态）。
+	DecisionApplyTest Decision = "apply_test"
+	// DecisionApplySubmitted /apply# 语句二次执行，已提交 Yearning 上线工单。
+	DecisionApplySubmitted Decision = "apply_submitted"
 	// DecisionError 执行失败。
 	DecisionError Decision = "error"
 	// DecisionUnsupported 命令不被支持（HandleOtherCommand 拒绝）。

@@ -30,6 +30,30 @@ type Config struct {
 	Timeout Timeout `yaml:"timeout"`
 
 	Audit Audit `yaml:"audit"`
+
+	Apply Apply `yaml:"apply"`
+}
+
+// Apply 描述 /apply# 工单提交功能的配置。
+type Apply struct {
+	// Enabled 是否启用 /apply# 提单功能。指针类型：缺省（未配置）默认开启，
+	// 仅显式 enabled: false 时关闭。关闭时前缀不识别，保持只读拦截。
+	Enabled *bool `yaml:"enabled"`
+	// PendingTTL 是「已检测待提交」状态的有效期，超时后需重新检测。
+	PendingTTL time.Duration `yaml:"pending_ttl"`
+	// MaxPending 是单连接待确认状态的最大条数，满时最旧淘汰。
+	MaxPending int `yaml:"max_pending"`
+	// Backup 是否随工单备份（Yearning 的 backup 字段，0=否 1=是）。
+	Backup uint `yaml:"backup"`
+	// Delay 是工单的定时执行字段，默认 none（立即，审批通过后执行）。
+	Delay string `yaml:"delay"`
+	// MaxDescLen 是工单描述的最大字符数（按 rune 计），超出截断。
+	MaxDescLen int `yaml:"max_desc_len"`
+}
+
+// IsEnabled 返回提单功能是否启用（未配置视为开启）。
+func (a Apply) IsEnabled() bool {
+	return a.Enabled == nil || *a.Enabled
 }
 
 // Audit 描述请求审计日志的配置，用于抓取客户端（DataGrip）实际发出的
@@ -120,6 +144,18 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Audit.MaxSQL <= 0 {
 		c.Audit.MaxSQL = 512
+	}
+	if c.Apply.PendingTTL == 0 {
+		c.Apply.PendingTTL = 10 * time.Minute
+	}
+	if c.Apply.MaxPending <= 0 {
+		c.Apply.MaxPending = 16
+	}
+	if c.Apply.Delay == "" {
+		c.Apply.Delay = "none"
+	}
+	if c.Apply.MaxDescLen <= 0 {
+		c.Apply.MaxDescLen = 200
 	}
 }
 

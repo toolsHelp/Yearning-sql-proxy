@@ -117,7 +117,8 @@ Once connected:
 ## 5. Important Limitations
 
 1. **Read-only**: writes / DDL (`ALTER` / `CREATE` / `DROP`, …) / `SELECT ... INTO` / `CALL` /
-   locking reads are all rejected with a MySQL error. To change data, file a ticket in Yearning.
+   locking reads are all rejected with a MySQL error. To change data, file a ticket in Yearning,
+   or use the `/apply#` ticket submission below.
 2. **Values come back as strings**: sorting and filtering on numeric columns happens as string
    comparison on the client (use `CAST` or convert client-side if you need exact numerics).
 3. Loopback-only listening plus `proxy_password` provide two layers of protection against other
@@ -125,6 +126,38 @@ Once connected:
 4. **Yearning version**: only **v3.1.9** has been used for development and test verification.
    Other versions, older or newer, may differ in login, data source listing and the query
    WebSocket protocol, and may therefore be incompatible.
+
+### `/apply#` ticket submission (optional)
+
+Prefix a DML/DDL statement with `/apply#` to file a Yearning ticket without leaving your client:
+the **first execution** calls the same "Check" endpoint as the Yearning web UI and returns each
+statement's affected rows and audit verdict (**nothing is executed**); **re-executing the exact
+same SQL** actually submits the ticket.
+
+```sql
+-- single segment: target database = current connected database (USE first)
+/apply#update order status UPDATE orders SET status=1 WHERE id=100;
+
+-- two segments: target database given explicitly
+/apply#orders#update order status UPDATE orders SET status=1 WHERE id=100;
+
+-- description on one line, SQL may start on the next line; multiple statements = one ticket
+/apply#purge expired data
+DELETE FROM logs WHERE created_at < '2025-01-01';
+ALTER TABLE logs DROP PARTITION p0;
+```
+
+Notes:
+
+- The prefix (`/apply#...#description`) must fit on one line; no space after `#`;
+- One ticket is one type only (DML or DDL); mixing statements is rejected;
+- Only submittable DML/DDL statements are accepted (INSERT/UPDATE/DELETE/REPLACE/CREATE/ALTER/
+  DROP/TRUNCATE/RENAME, etc.); maintenance statements like OPTIMIZE/FLUSH/KILL are rejected
+  with a clear message;
+- The ticket ID is not returned by the API — check Yearning "My Tickets" after submitting;
+- Pending state is lost on disconnect or after `apply.pending_ttl` (default 10 minutes);
+- Submission uses the DML/DDL permissions of the configured `yearning.login_user` account,
+  identical to the web UI.
 
 ---
 
