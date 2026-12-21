@@ -1,6 +1,6 @@
 # 第三方组件许可证声明
 
-本项目（Yearning-sql-proxy，程序名 sql-relay）自身采用 [MIT](LICENSE) 许可证。
+本项目（Yearning-sql-proxy，程序名 sql-relay）自身采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE）许可证。
 
 本文件汇总本项目构建产物所链接的全部第三方 Go 模块的版权与许可证信息，
 依据各上游许可证的署名要求随源码与二进制分发一并保留。

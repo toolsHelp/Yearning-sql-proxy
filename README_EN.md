@@ -1,6 +1,7 @@
 # sql-relay — Read-Only SQL Relay Proxy
 
 [![CI](https://github.com/toolsHelp/Yearning-sql-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/toolsHelp/Yearning-sql-proxy/actions/workflows/ci.yml)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 Program name: `sql-relay` (repository name: Yearning-sql-proxy — both refer to the same project).
 中文版: [README.md](README.md)
@@ -270,7 +271,7 @@ sql-relay/
 ├── 使用说明.md                    # user guide (Chinese): setup/start/connect/FAQ
 ├── README_EN.md                  # this file — English README
 ├── USAGE_EN.md                   # English user guide
-├── LICENSE                       # MIT
+├── LICENSE                       # MITNC-1.0
 ├── THIRD_PARTY_NOTICES.md        # third-party copyright and license notices
 └── internal/
     ├── config/                   # config loading and validation
@@ -301,7 +302,10 @@ client introspection errors, and the metadata queries you would like handled loc
 
 ## License
 
-This project is licensed under [MIT](LICENSE).
+This project is licensed under [MITNC-1.0](LICENSE) (MIT + NO CLAUDE): MIT-style permissive
+terms, except that Anthropic, PBC, its affiliates, personnel, and Claude products are granted
+no rights whatsoever (including accessing, training, fine-tuning, and evaluating).
+MITNC-1.0 is a source-available license, not an OSI-approved open source license.
 
 Copyright and license notices for dependencies live in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which includes the full Apache-2.0 text for

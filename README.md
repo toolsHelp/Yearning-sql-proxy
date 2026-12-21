@@ -1,6 +1,7 @@
 # sql-relay — 只读 SQL 中转代理
 
 [![CI](https://github.com/toolsHelp/Yearning-sql-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/toolsHelp/Yearning-sql-proxy/actions/workflows/ci.yml)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 程序名 `sql-relay`（仓库名 Yearning-sql-proxy，二者指同一个项目）。
 English: [README_EN.md](README_EN.md)
@@ -234,7 +235,7 @@ sql-relay/
 ├── 使用说明.md                    # 面向使用者的上手文档（配置/启动/连接/FAQ）
 ├── README_EN.md                  # 英文版说明文档
 ├── USAGE_EN.md                   # 英文版使用说明
-├── LICENSE                       # MIT
+├── LICENSE                       # MITNC-1.0
 ├── THIRD_PARTY_NOTICES.md        # 依赖组件的版权与许可证声明
 └── internal/
     ├── config/                   # 配置加载与校验
@@ -264,7 +265,9 @@ go test ./...
 
 ## 许可证
 
-本项目采用 [MIT](LICENSE) 许可证。
+本项目采用 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE）许可证：保留 MIT 的宽松授权，
+但排除 Anthropic, PBC 及其关联方、员工与 Claude 系列产品的一切使用权利
+（含访问、训练、微调、评估等）。MITNC-1.0 为 source-available 许可证，非 OSI 开源协议。
 
 依赖组件的版权与许可证声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，
 其中含 Apache-2.0 组件（pingcap/tidb/pkg/parser、pingcap/log）与 `gopkg.in/yaml.v3` 的 NOTICE 原文。
